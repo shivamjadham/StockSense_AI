@@ -1,0 +1,28 @@
+{
+  "name": "stocksense-ai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "StockSense AI - Level 1: Indian Stock Market Research Platform",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n \"API,WEB\" -c \"cyan,magenta\" \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:api": "npm --workspace=@stocksense/api run dev",
+    "dev:web": "npm --workspace=@stocksense/web run dev",
+    "build": "npm --workspace=@stocksense/shared-types run build && npm --workspace=@stocksense/api run build && npm --workspace=@stocksense/web run build",
+    "build:types": "npm --workspace=@stocksense/shared-types run build",
+    "build:api": "npm --workspace=@stocksense/api run build",
+    "build:web": "npm --workspace=@stocksense/web run build",
+    "test": "npm --workspace=@stocksense/api run test:e2e",
+    "test:api": "npm --workspace=@stocksense/api run test:e2e",
+    "prisma:generate": "npm --workspace=@stocksense/api run prisma:generate",
+    "prisma:migrate": "npm --workspace=@stocksense/api run prisma:migrate",
+    "prisma:seed": "npm --workspace=@stocksense/api run prisma:seed",
+    "prisma:studio": "npm --workspace=@stocksense/api run prisma:studio"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}

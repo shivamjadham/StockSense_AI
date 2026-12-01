@@ -1,0 +1,385 @@
+// Prisma schema for StockSense AI - Level 1 & Level 2
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum TransactionType {
+  BUY
+  SELL
+}
+
+enum AlertCondition {
+  ABOVE
+  BELOW
+}
+
+enum AlertStatus {
+  ACTIVE
+  TRIGGERED
+  DISABLED
+}
+
+enum NotificationType {
+  PRICE_ALERT
+  PORTFOLIO
+  MARKET_NEWS
+  SYSTEM
+}
+
+enum NewsCategory {
+  MARKET
+  ECONOMY
+  EARNINGS
+  TECHNOLOGY
+}
+
+model User {
+  id            String         @id @default(uuid())
+  fullName      String
+  email         String         @unique
+  passwordHash  String
+  role          Role           @default(USER)
+  refreshToken  String?        // Stored as a hashed token or null on logout
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  watchlists    Watchlist[]
+  portfolios    Portfolio[]
+  alerts        StockAlert[]
+  notifications Notification[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model Stock {
+  id                    String                 @id @default(uuid())
+  symbol                String                 @unique
+  companyName           String
+  exchange              String                 @default("NSE") // NSE or BSE
+  sector                String
+  description           String                 @db.Text
+  currentPrice          Float                  @default(0.0)
+  dayHigh               Float                  @default(0.0)
+  dayLow                Float                  @default(0.0)
+  change                Float                  @default(0.0)
+  changePercent         Float                  @default(0.0)
+  marketCap             String                 @default("N/A")
+  peRatio               Float                  @default(0.0)
+  volume                String                 @default("N/A")
+  isSampleData          Boolean                @default(true)
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  watchlistStocks       WatchlistStock[]
+  historicalPrices      HistoricalPrice[]
+  portfolioHoldings     PortfolioHolding[]
+  portfolioTransactions PortfolioTransaction[]
+  alerts                StockAlert[]
+  predictions           StockPrediction[]
+  sentiments            NewsSentiment[]
+  recommendations       AiRecommendation[]
+  shapExplanations      ShapExplanation[]
+
+  @@index([symbol])
+  @@index([companyName])
+  @@index([sector])
+  @@map("stocks")
+}
+
+model Watchlist {
+  id        String           @id @default(uuid())
+  name      String
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stocks    WatchlistStock[]
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@index([userId])
+  @@map("watchlists")
+}
+
+model WatchlistStock {
+  id          String    @id @default(uuid())
+  watchlistId String
+  watchlist   Watchlist @relation(fields: [watchlistId], references: [id], onDelete: Cascade)
+  stockId     String
+  stock       Stock     @relation(fields: [stockId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+
+  @@unique([watchlistId, stockId])
+  @@index([watchlistId])
+  @@index([stockId])
+  @@map("watchlist_stocks")
+}
+
+// ==========================================
+// Level 2 Models
+// ==========================================
+
+model HistoricalPrice {
+  id        String   @id @default(uuid())
+  stockId   String
+  stock     Stock    @relation(fields: [stockId], references: [id], onDelete: Cascade)
+  date      DateTime
+  open      Float
+  high      Float
+  low       Float
+  close     Float
+  volume    Float
+  timeframe String   @default("1D") // 1D, 1W, 1M
+  createdAt DateTime @default(now())
+
+  @@index([stockId, date])
+  @@index([stockId, timeframe])
+  @@map("historical_prices")
+}
+
+model Portfolio {
+  id           String                 @id @default(uuid())
+  name         String                 @default("My Virtual Portfolio")
+  userId       String
+  user         User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cashBalance  Float                  @default(1000000.0) // ₹10,00,000 initial virtual cash
+  holdings     PortfolioHolding[]
+  transactions PortfolioTransaction[]
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  @@index([userId])
+  @@map("portfolios")
+}
+
+model PortfolioHolding {
+  id              String    @id @default(uuid())
+  portfolioId     String
+  portfolio       Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  stockId         String
+  stock           Stock     @relation(fields: [stockId], references: [id], onDelete: Cascade)
+  quantity        Int
+  averageBuyPrice Float
+  totalInvested   Float
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([portfolioId, stockId])
+  @@index([portfolioId])
+  @@index([stockId])
+  @@map("portfolio_holdings")
+}
+
+model PortfolioTransaction {
+  id            String          @id @default(uuid())
+  portfolioId   String
+  portfolio     Portfolio       @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  stockId       String
+  stock         Stock           @relation(fields: [stockId], references: [id], onDelete: Cascade)
+  type          TransactionType
+  quantity      Int
+  pricePerShare Float
+  totalAmount   Float
+  realizedPnL   Float           @default(0.0)
+  notes         String?
+  createdAt     DateTime        @default(now())
+
+  @@index([portfolioId])
+  @@index([stockId])
+  @@map("portfolio_transactions")
+}
+
+model StockAlert {
+  id          String         @id @default(uuid())
+  userId      String
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stockId     String
+  stock       Stock          @relation(fields: [stockId], references: [id], onDelete: Cascade)
+  targetPrice Float
+  condition   AlertCondition
+  status      AlertStatus    @default(ACTIVE)
+  triggeredAt DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([userId])
+  @@index([stockId, status])
+  @@map("stock_alerts")
+}
+
+model Notification {
+  id          String           @id @default(uuid())
+  userId      String
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String
+  message     String
+  type        NotificationType @default(PRICE_ALERT)
+  isRead      Boolean          @default(false)
+  referenceId String?
+  createdAt   DateTime         @default(now())
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model FinancialNews {
+  id             String       @id @default(uuid())
+  title          String
+  summary        String       @db.Text
+  source         String
+  url            String
+  category       NewsCategory @default(MARKET)
+  publishedAt    DateTime     @default(now())
+  relatedSymbols String[]
+  createdAt      DateTime        @default(now())
+  sentiments     NewsSentiment[]
+
+  @@index([category])
+  @@index([publishedAt])
+  @@map("financial_news")
+}
+
+// ==========================================
+// LEVEL 3: ADVANCED AI/ML & PREDICTIVE MODELS
+// ==========================================
+
+enum SentimentType {
+  POSITIVE
+  NEGATIVE
+  NEUTRAL
+}
+
+enum RecommendationType {
+  BULLISH
+  BEARISH
+  NEUTRAL
+  INSUFFICIENT_DATA
+}
+
+enum PredictionHorizon {
+  ONE_DAY
+  FIVE_DAY
+  ONE_MONTH
+}
+
+model MlModel {
+  id               String            @id @default(uuid())
+  name             String            @unique
+  algorithm        String            // "linear_regression", "random_forest", "xgboost"
+  version          String            @default("1.0.0")
+  targetVariable   String            @default("close_price")
+  description      String            @db.Text
+  artifactPath     String?           // local path to .joblib artifact
+  isActive         Boolean           @default(true)
+  metadata         Json?             // hyperparameters, feature lists
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  evaluations      ModelEvaluation[]
+  predictions      StockPrediction[]
+  shapExplanations ShapExplanation[]
+
+  @@map("ml_models")
+}
+
+model ModelEvaluation {
+  id                  String            @id @default(uuid())
+  modelId             String
+  model               MlModel           @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  horizon             PredictionHorizon @default(ONE_DAY)
+  mae                 Float             // Mean Absolute Error
+  mse                 Float             // Mean Squared Error
+  rmse                Float             // Root Mean Squared Error
+  r2                  Float             // R-squared score
+  directionalAccuracy Float?            // % of correct up/down direction predictions
+  datasetSize         Int
+  trainSplitRatio     Float             @default(0.8)
+  evaluatedAt         DateTime          @default(now())
+
+  @@index([modelId])
+  @@map("model_evaluations")
+}
+
+model StockPrediction {
+  id              String            @id @default(uuid())
+  stockId         String
+  stock           Stock             @relation(fields: [stockId], references: [id], onDelete: Cascade)
+  modelId         String
+  model           MlModel           @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  predictedPrice  Float
+  currentPrice    Float
+  predictedReturn Float             // percentage predicted return
+  horizon         PredictionHorizon @default(ONE_DAY)
+  targetDate      DateTime
+  confidenceLower Float?            // 95% confidence interval lower bound
+  confidenceUpper Float?            // 95% confidence interval upper bound
+  featuresUsed    Json?             // technical and momentum features used
+  explanation     String?           @db.Text
+  createdAt       DateTime          @default(now())
+
+  @@index([stockId, horizon])
+  @@index([modelId])
+  @@index([targetDate])
+  @@map("stock_predictions")
+}
+
+model NewsSentiment {
+  id            String        @id @default(uuid())
+  newsId        String
+  news          FinancialNews @relation(fields: [newsId], references: [id], onDelete: Cascade)
+  stockId       String?
+  stock         Stock?        @relation(fields: [stockId], references: [id], onDelete: SetNull)
+  sentiment     SentimentType
+  positiveScore Float
+  negativeScore Float
+  neutralScore  Float
+  compoundScore Float         // normalized sentiment score between -1.0 and +1.0
+  analyzedAt    DateTime      @default(now())
+
+  @@index([newsId])
+  @@index([stockId])
+  @@index([sentiment])
+  @@map("news_sentiments")
+}
+
+model AiRecommendation {
+  id                String             @id @default(uuid())
+  stockId           String
+  stock             Stock              @relation(fields: [stockId], references: [id], onDelete: Cascade)
+  classification    RecommendationType
+  confidenceScore   Float              // 0.0 to 1.0 (derived transparently)
+  summary           String             @db.Text
+  technicalFactors  Json?              // RSI, Moving Average Crossover, Trend
+  predictionFactors Json?              // ML predicted direction
+  sentimentFactors  Json?              // Average news sentiment
+  riskLevel         String             @default("MODERATE") // "LOW", "MODERATE", "HIGH"
+  generatedAt       DateTime           @default(now())
+
+  @@index([stockId])
+  @@index([classification])
+  @@map("ai_recommendations")
+}
+
+model ShapExplanation {
+  id              String   @id @default(uuid())
+  modelId         String
+  model           MlModel  @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  stockId         String?
+  stock           Stock?   @relation(fields: [stockId], references: [id], onDelete: SetNull)
+  baseValue       Float    // Expected baseline model output
+  featureNames    String[] // Feature names
+  featureValues   Float[]  // Feature values
+  shapValues      Float[]  // SHAP contribution values
+  topContributors Json?    // Ranked list of top positive/negative features
+  createdAt       DateTime @default(now())
+
+  @@index([modelId])
+  @@index([stockId])
+  @@map("shap_explanations")
+}
