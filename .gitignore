@@ -30,3 +30,29 @@ pnpm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+
+
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Next.js
+.next/
+
+# Node dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
