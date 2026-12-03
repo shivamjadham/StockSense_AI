@@ -56,3 +56,11 @@ dist/
 .env.*
 !.env.example
 
+
+# Level 4 Backups, MLflow & Logs
+backups/
+*.dump
+mlruns/
+mlflow.db
+logs/
+*.log

@@ -234,8 +234,89 @@ export class AiService {
           orderBy: { evaluatedAt: 'desc' },
           take: 1,
         },
+        mlflowRuns: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+        },
       },
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  // 9. List MLflow Experiment Runs
+  async getExperiments() {
+    const runs = await this.prisma.mlflowRunRecord.findMany({
+      include: {
+        model: {
+          select: { id: true, name: true, algorithm: true, version: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
+    return {
+      experiment_name: 'StockSense_AI_Level4',
+      tracking_uri: 'sqlite:///mlflow.db',
+      runs,
+    };
+  }
+
+  // 10. Activate Production Model Version
+  async activateModel(modelId: string) {
+    const model = await this.prisma.mlModel.findUnique({ where: { id: modelId } });
+    if (!model) throw new NotFoundException('Model not found');
+
+    try {
+      const res = await fetch(`${this.aiServiceUrl}/api/v1/ai/models/${modelId}/activate`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(5000),
+      });
+      if (res.ok) return res.json();
+    } catch {
+      // Fall back to direct Prisma update
+    }
+
+    await this.prisma.mlflowRunRecord.updateMany({ data: { isActiveProduction: false } });
+    const latestRun = await this.prisma.mlflowRunRecord.findFirst({
+      where: { modelId },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (latestRun) {
+      await this.prisma.mlflowRunRecord.update({
+        where: { id: latestRun.id },
+        data: { isActiveProduction: true },
+      });
+    }
+    return { status: 'activated', model_id: model.id, model_name: model.name };
+  }
+
+  // 11. Model Drift Monitoring History & Trigger
+  async getDriftReports(limit = 20) {
+    return this.prisma.modelDriftReport.findMany({
+      include: {
+        model: { select: { id: true, name: true, algorithm: true, version: true } },
+        stock: { select: { id: true, symbol: true } },
+      },
+      orderBy: { checkedAt: 'desc' },
+      take: limit,
+    });
+  }
+
+  async triggerDriftCheck(modelName = 'XGBoost Regressor', stockId?: string) {
+    try {
+      const qs = new URLSearchParams({ model_name: modelName });
+      if (stockId) qs.append('stock_id', stockId);
+      const res = await fetch(`${this.aiServiceUrl}/api/v1/ai/drift/check?${qs.toString()}`, {
+        method: 'POST',
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `FastAPI HTTP ${res.status}`);
+      }
+      return res.json();
+    } catch (error: any) {
+      throw new BadRequestException(`Drift monitoring check failed: ${error.message}`);
+    }
   }
 }

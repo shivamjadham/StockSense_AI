@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
-import { HealthController } from './health.controller';
+import { HealthController, MetricsController } from './health.controller';
+import { QueueModule } from '../queue/queue.module';
 
 @Module({
-  controllers: [HealthController],
+  imports: [QueueModule],
+  controllers: [HealthController, MetricsController],
 })
 export class HealthModule {}

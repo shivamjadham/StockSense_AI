@@ -4,11 +4,15 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useSelector } from 'react-redux';
 import { RootState } from '../../lib/store';
-import { Bell, Database, Radio } from 'lucide-react';
+import { Bell, Database, Menu, Radio } from 'lucide-react';
 import { api } from '../../lib/api';
 import { getSocket } from '../../lib/socket';
 
-export function Header() {
+interface HeaderProps {
+  onMenuClick?: () => void;
+}
+
+export function Header({ onMenuClick }: HeaderProps = {}) {
   const { user } = useSelector((state: RootState) => state.auth);
   const [marketStatus, setMarketStatus] = useState<any | null>(null);
   const [unreadCount, setUnreadCount] = useState<number>(0);
@@ -74,8 +78,17 @@ export function Header() {
   const isLive = marketStatus?.isOpen;
 
   return (
-    <header className="h-16 bg-navy-900/80 backdrop-blur-md border-b border-gray-800 sticky top-0 z-20 px-6 sm:px-8 flex items-center justify-between">
+    <header className="h-16 bg-navy-900/80 backdrop-blur-md border-b border-gray-800 sticky top-0 z-20 px-4 sm:px-6 lg:px-8 flex items-center justify-between">
       <div className="flex items-center gap-3">
+        {onMenuClick && (
+          <button
+            onClick={onMenuClick}
+            className="lg:hidden p-2 rounded-lg text-gray-300 hover:text-white hover:bg-navy-800 border border-gray-800 transition-colors"
+            aria-label="Open navigation menu"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+        )}
         {/* Market Status Pill */}
         <div
           className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border transition-all ${

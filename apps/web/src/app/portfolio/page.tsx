@@ -15,8 +15,10 @@ import {
   X,
   RefreshCw,
   Search,
+  Wallet,
 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { DashboardLayout } from '../../components/layout/DashboardLayout';
 
 interface StockHolding {
   id: string;
@@ -51,7 +53,7 @@ interface PortfolioSummary {
 
 interface Transaction {
   id: string;
-  type: 'BUY' | 'SELL';
+  type: 'BUY' | 'SELL' | 'DEPOSIT';
   quantity: number;
   price?: number;
   pricePerShare?: number;
@@ -63,7 +65,7 @@ interface Transaction {
   stock: {
     symbol: string;
     companyName: string;
-  };
+  } | null;
 }
 
 export default function PortfolioPage() {
@@ -83,6 +85,14 @@ export default function PortfolioPage() {
   const [tradeLoading, setTradeLoading] = useState(false);
   const [tradeError, setTradeError] = useState<string | null>(null);
   const [tradeSuccess, setTradeSuccess] = useState<string | null>(null);
+
+  // Add Virtual Funds Modal State
+  const [isFundsModalOpen, setIsFundsModalOpen] = useState(false);
+  const [fundAmount, setFundAmount] = useState<number>(50000);
+  const [fundNotes, setFundNotes] = useState('');
+  const [fundLoading, setFundLoading] = useState(false);
+  const [fundError, setFundError] = useState<string | null>(null);
+  const [fundSuccess, setFundSuccess] = useState<string | null>(null);
 
   useEffect(() => {
     loadPortfolioData();
@@ -138,7 +148,7 @@ export default function PortfolioPage() {
           realizedPnL: t.realizedPnL ?? t.realizedPnl ?? null,
           notes: t.notes ?? null,
           createdAt: t.createdAt,
-          stock: t.stock || { symbol: 'N/A', companyName: 'N/A' },
+          stock: t.stock || null,
         }));
         setTransactions(normalizedTxs);
       }
@@ -204,11 +214,41 @@ export default function PortfolioPage() {
     }
   };
 
+  const handleAddFundsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!Number.isFinite(fundAmount) || fundAmount < 100 || fundAmount > 10000000) {
+      setFundError('Enter a valid virtual amount between ₹100 and ₹1,00,00,000.');
+      return;
+    }
+
+    setFundLoading(true);
+    setFundError('');
+    setFundSuccess('');
+    try {
+      await api.addVirtualFunds({
+        amount: fundAmount,
+        notes: fundNotes || undefined,
+      });
+      setFundSuccess(`Added ₹${fundAmount.toLocaleString('en-IN')} in virtual paper-trading funds!`);
+      await loadPortfolioData();
+      setTimeout(() => {
+        setIsFundsModalOpen(false);
+        setFundSuccess('');
+        setFundNotes('');
+      }, 900);
+    } catch (err: any) {
+      setFundError(err.message || 'Failed to add virtual funds.');
+    } finally {
+      setFundLoading(false);
+    }
+  };
+
   const selectedStockObj = allStocks.find((s) => s.id === selectedStockId) || holdings.find((h) => h.stockId === selectedStockId)?.stock;
   const holdingForSelected = holdings.find((h) => h.stockId === selectedStockId);
   const estimatedTotal = selectedStockObj ? Math.round(selectedStockObj.currentPrice * tradeQuantity * 100) / 100 : 0;
 
   return (
+    <DashboardLayout>
     <div className="space-y-6 pb-12">
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-r from-navy-900 via-navy-850 to-navy-900 p-6 rounded-2xl border border-gray-800 shadow-xl">
@@ -224,7 +264,20 @@ export default function PortfolioPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={() => {
+              setFundAmount(50000);
+              setFundNotes('');
+              setFundError('');
+              setFundSuccess('');
+              setIsFundsModalOpen(true);
+            }}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-medium text-sm transition-all shadow-lg shadow-brand-900/30"
+          >
+            <Wallet className="w-4 h-4" />
+            <span>Add Virtual Funds</span>
+          </button>
           <button
             onClick={() => openTradeModal('BUY')}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-sm transition-all shadow-lg shadow-emerald-900/30"
@@ -473,7 +526,9 @@ export default function PortfolioPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-800/60">
-                  {transactions.map((tx) => (
+                  {transactions.map((tx) => {
+                    const isDeposit = tx.type === 'DEPOSIT';
+                    return (
                     <tr key={tx.id} className="hover:bg-navy-800/40 transition-colors">
                       <td className="px-6 py-4 text-xs text-gray-400">
                         {new Date(tx.createdAt).toLocaleString('en-IN', {
@@ -487,7 +542,9 @@ export default function PortfolioPage() {
                       <td className="px-4 py-4">
                         <span
                           className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                            tx.type === 'BUY'
+                            isDeposit
+                              ? 'bg-sky-950/70 text-sky-300 border border-sky-800'
+                              : tx.type === 'BUY'
                               ? 'bg-emerald-950/70 text-emerald-300 border border-emerald-800'
                               : 'bg-rose-950/70 text-rose-300 border border-rose-800'
                           }`}
@@ -496,19 +553,25 @@ export default function PortfolioPage() {
                         </span>
                       </td>
                       <td className="px-4 py-4 font-semibold text-white">
-                        {tx.stock?.symbol || 'N/A'}
+                        {isDeposit ? (
+                          <span className="text-sky-300">Virtual Cash</span>
+                        ) : (
+                          tx.stock?.symbol || 'N/A'
+                        )}
                       </td>
                       <td className="px-4 py-4 text-right font-medium text-white">
-                        {tx.quantity}
+                        {isDeposit ? '—' : tx.quantity}
                       </td>
                       <td className="px-4 py-4 text-right font-mono text-gray-300">
-                        ₹{Number(tx.price ?? tx.pricePerShare ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        {isDeposit
+                          ? '—'
+                          : `₹${Number(tx.price ?? tx.pricePerShare ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`}
                       </td>
-                      <td className="px-4 py-4 text-right font-mono font-medium text-white">
-                        ₹{Number(tx.totalAmount ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      <td className={`px-4 py-4 text-right font-mono font-medium ${isDeposit ? 'text-sky-300' : 'text-white'}`}>
+                        {isDeposit ? '+' : ''}₹{Number(tx.totalAmount ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </td>
                       <td className="px-4 py-4 text-right font-mono">
-                        {(tx.realizedPnl !== null && tx.realizedPnl !== undefined) || (tx.realizedPnL !== null && tx.realizedPnL !== undefined) ? (
+                        {!isDeposit && ((tx.realizedPnl !== null && tx.realizedPnl !== undefined) || (tx.realizedPnL !== null && tx.realizedPnL !== undefined)) ? (
                           (() => {
                             const pnl = Number(tx.realizedPnl ?? tx.realizedPnL ?? 0);
                             return (
@@ -525,7 +588,8 @@ export default function PortfolioPage() {
                         {tx.notes || '—'}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -709,6 +773,109 @@ export default function PortfolioPage() {
           </div>
         </div>
       )}
+      {/* Add Virtual Funds Modal */}
+      {isFundsModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-navy-900 border border-gray-700 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between p-5 border-b border-gray-800">
+              <div className="flex items-center gap-2">
+                <span className="p-1.5 rounded-lg bg-brand-600/20 text-brand-400">
+                  <Wallet className="w-4 h-4" />
+                </span>
+                <span className="font-semibold text-white">Add Virtual Funds</span>
+              </div>
+              <button
+                onClick={() => setIsFundsModalOpen(false)}
+                className="text-gray-400 hover:text-white p-1"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddFundsSubmit} className="p-6 space-y-4">
+              <div className="p-3 rounded-lg bg-sky-950/40 border border-sky-800/60 text-xs text-sky-200">
+                <strong>Paper Trading Only:</strong> These funds are 100% virtual and carry zero real-money value.
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-gray-300">Quick Preset Amounts</label>
+                <div className="grid grid-cols-2 gap-3">
+                  {[50000, 100000].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setFundAmount(preset)}
+                      className={`py-2.5 px-3 rounded-xl font-mono text-sm font-semibold border transition-all ${
+                        fundAmount === preset
+                          ? 'bg-brand-600/25 border-brand-500 text-brand-300'
+                          : 'bg-navy-950 border-gray-700 text-gray-300 hover:border-gray-600'
+                      }`}
+                    >
+                      +₹{preset.toLocaleString('en-IN')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-300 mb-1.5">
+                  Custom Virtual Amount (₹)
+                </label>
+                <input
+                  type="number"
+                  min={100}
+                  max={10000000}
+                  step={100}
+                  value={fundAmount}
+                  onChange={(e) => setFundAmount(Math.max(0, Number(e.target.value)))}
+                  className="w-full bg-navy-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-brand-500 font-mono"
+                />
+                <p className="text-[11px] text-gray-500 mt-1">Allowed range: ₹100 – ₹1,00,00,000</p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-400 mb-1">Note (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Monthly paper-trading practice capital"
+                  value={fundNotes}
+                  onChange={(e) => setFundNotes(e.target.value)}
+                  className="w-full bg-navy-950 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-brand-500"
+                />
+              </div>
+
+              <div className="p-3 rounded-lg bg-navy-950 border border-gray-800 flex items-center justify-between text-xs">
+                <span className="text-gray-400">New Projected Cash Balance:</span>
+                <span className="font-mono font-bold text-emerald-400">
+                  ₹{((summary?.cashBalance ?? 0) + (fundAmount || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+
+              {fundError && (
+                <div className="p-3 rounded-lg bg-red-950/60 border border-red-800 text-red-300 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{fundError}</span>
+                </div>
+              )}
+              {fundSuccess && (
+                <div className="p-3 rounded-lg bg-emerald-950/60 border border-emerald-800 text-emerald-300 text-xs flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{fundSuccess}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={fundLoading}
+                className="w-full py-2.5 rounded-xl font-semibold text-sm bg-brand-600 hover:bg-brand-500 text-white shadow-lg shadow-brand-900/30 transition-all disabled:opacity-50"
+              >
+                {fundLoading ? 'Adding Virtual Funds...' : `Add ₹${(fundAmount || 0).toLocaleString('en-IN')} Virtual Funds`}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
+    </DashboardLayout>
   );
 }

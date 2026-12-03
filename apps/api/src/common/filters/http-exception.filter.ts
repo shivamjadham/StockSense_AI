@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { sanitizeSensitiveText } from '../utils/log-sanitizer';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -30,30 +31,28 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     if (typeof exceptionResponse === 'string') {
       message = exceptionResponse;
-    } else if (
-      typeof exceptionResponse === 'object' &&
-      exceptionResponse !== null
-    ) {
+    } else if (typeof exceptionResponse === 'object' && exceptionResponse !== null) {
       const resObj = exceptionResponse as any;
       message = resObj.message || message;
       errors = resObj.errors || (Array.isArray(resObj.message) ? resObj.message : null);
       if (Array.isArray(resObj.message)) {
         message = resObj.message[0] || 'Validation failed';
       }
-    } else if (exception instanceof Error) {
-      message = exception.message;
+    } else if (exception instanceof Error && process.env.NODE_ENV !== 'production') {
+      // Mask sensitive tokens/URIs even in development error responses
+      message = sanitizeSensitiveText(exception.message);
     }
 
+    const rawErr = exception instanceof Error ? exception.message : String(exception);
     this.logger.error(
-      `[${request.method}] ${request.url} - Status: ${status} - Error: ${message}`,
-      exception instanceof Error ? exception.stack : '',
+      `[${request.method}] ${request.url} - Status: ${status} - Error: ${sanitizeSensitiveText(rawErr)}`,
     );
 
     response.status(status).json({
       statusCode: status,
       timestamp: new Date().toISOString(),
       path: request.url,
-      message,
+      message: status >= 500 && process.env.NODE_ENV === 'production' ? 'An unexpected server error occurred.' : message,
       errors,
     });
   }

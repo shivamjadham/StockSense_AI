@@ -392,6 +392,13 @@ private async performTokenRefresh(): Promise<boolean> {
     return this.request<any>(`/portfolios/transactions?page=${page}&limit=${limit}`);
   }
 
+  addVirtualFunds(payload: { amount: number; notes?: string }) {
+    return this.request<any>('/portfolios/add-funds', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
   // News APIs (Level 2)
   getNews(params: { category?: string; search?: string; page?: number; limit?: number } = {}) {
     const searchParams = new URLSearchParams();
@@ -504,6 +511,54 @@ private async performTokenRefresh(): Promise<boolean> {
     return this.request<any>('/ai/train', {
       method: 'POST',
     });
+  }
+
+  // Level 4: Risk Management APIs
+  getStockRisk(stockId: string, days = 90) {
+    return this.request<any>(`/risk/stock/${stockId}?days=${days}`);
+  }
+
+  getPortfolioRisk(days = 90) {
+    return this.request<any>(`/risk/portfolio?days=${days}`);
+  }
+
+  // Level 4: AI Research Assistant (RAG) APIs
+  askAssistant(question: string, stockId?: string) {
+    return this.request<any>('/assistant/ask', {
+      method: 'POST',
+      body: JSON.stringify({ question, stockId }),
+    });
+  }
+
+  getAssistantHistory() {
+    return this.request<any[]>('/assistant/history');
+  }
+
+  reindexAssistant() {
+    return this.request<any>('/assistant/reindex', {
+      method: 'POST',
+    });
+  }
+
+  // Level 4: MLflow, Drift & Health Observability APIs
+  getAiExperiments() {
+    return this.request<any>('/ai/experiments');
+  }
+
+  getDriftReports(limit = 20) {
+    return this.request<any[]>(`/ai/drift?limit=${limit}`);
+  }
+
+  triggerDriftCheck(modelName = 'XGBoost Regressor', stockId?: string) {
+    const qs = new URLSearchParams({ model: modelName });
+    if (stockId) qs.set('stockId', stockId);
+    return this.request<any>(`/ai/drift/check?${qs.toString()}`, {
+      method: 'POST',
+    });
+  }
+
+  getDetailedHealth() {
+    return this.request<any>('/health/detailed');
   }
 }
 

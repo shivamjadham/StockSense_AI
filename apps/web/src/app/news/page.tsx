@@ -5,25 +5,26 @@ import Link from 'next/link';
 import {
   Newspaper,
   Search,
-  ExternalLink,
+  BookOpen,
   Clock,
   Tag,
-  Building2,
   RefreshCw,
   Database,
-  TrendingUp,
+  ArrowRight,
 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { DashboardLayout } from '../../components/layout/DashboardLayout';
 
 interface NewsItem {
   id: string;
   title: string;
   summary: string;
-  content: string;
+  content?: string | null;
   source: string;
   url: string | null;
   category: 'MARKET' | 'ECONOMY' | 'EARNINGS' | 'TECHNOLOGY';
-  symbols: string[];
+  symbols?: string[];
+  relatedSymbols?: string[];
   publishedAt: string;
   isSampleData: boolean;
 }
@@ -85,6 +86,7 @@ export default function NewsPage() {
   };
 
   return (
+    <DashboardLayout>
     <div className="space-y-6 pb-12">
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-r from-navy-900 via-navy-850 to-navy-900 p-6 rounded-2xl border border-gray-800 shadow-xl">
@@ -207,11 +209,11 @@ export default function NewsPage() {
                 </p>
               </div>
 
-              {/* Card Footer: Symbols and Source Link */}
-              <div className="pt-3 border-t border-gray-800/80 flex items-center justify-between">
+              {/* Card Footer: Symbols and Internal Article Reader Link */}
+              <div className="pt-3 border-t border-gray-800/80 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  {item.symbols && item.symbols.length > 0 ? (
-                    item.symbols.map((sym) => (
+                  {(item.symbols || item.relatedSymbols) && (item.symbols || item.relatedSymbols)!.length > 0 ? (
+                    (item.symbols || item.relatedSymbols)!.map((sym) => (
                       <span
                         key={sym}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono bg-navy-950 text-brand-300 border border-brand-800/40"
@@ -225,22 +227,20 @@ export default function NewsPage() {
                   )}
                 </div>
 
-                {item.url && (
-                  <a
-                    href={item.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs text-brand-400 hover:text-brand-300 font-medium transition-colors"
-                  >
-                    <span>Read Article</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
+                <Link
+                  href={`/news/${item.id}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600/15 hover:bg-brand-600/25 border border-brand-500/30 text-xs text-brand-300 hover:text-brand-200 font-semibold transition-colors shrink-0"
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>Read Article</span>
+                  <ArrowRight className="w-3 h-3" />
+                </Link>
               </div>
             </div>
           ))}
         </div>
       )}
     </div>
+    </DashboardLayout>
   );
 }

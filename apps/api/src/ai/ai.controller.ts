@@ -14,6 +14,9 @@ import { AiService } from './ai.service';
 import { PredictStockDto } from './dto/predict-stock.dto';
 import { AnalyzeSentimentDto } from './dto/analyze-sentiment.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { Roles } from '../common/decorators/roles.decorator';
+import { Role } from '@prisma/client';
 
 @ApiTags('AI & Machine Learning')
 @Controller('ai')
@@ -115,5 +118,38 @@ export class AiController {
   @ApiResponse({ status: 200, description: 'Training status, model evaluation metrics' })
   async triggerTraining() {
     return this.aiService.triggerTraining();
+  }
+
+  @Get('experiments')
+  @ApiOperation({ summary: 'List MLflow experiment tracking runs and metrics comparison' })
+  @ApiResponse({ status: 200, description: 'MLflow runs, hyperparameters, and metrics' })
+  async getExperiments() {
+    return this.aiService.getExperiments();
+  }
+
+  @Post('models/:modelId/activate')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Mark an ML model version as active production model (Admin only)' })
+  async activateModel(@Param('modelId') modelId: string) {
+    return this.aiService.activateModel(modelId);
+  }
+
+  @Get('drift')
+  @ApiOperation({ summary: 'Get model data drift & performance monitoring history' })
+  @ApiResponse({ status: 200, description: 'PSI/KS feature drift & RMSE degradation history' })
+  async getDriftReports(@Query('limit') limit?: string) {
+    return this.aiService.getDriftReports(limit ? parseInt(limit, 10) : 20);
+  }
+
+  @Post('drift/check')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Trigger live feature drift and performance check' })
+  async triggerDriftCheck(@Query('model') model?: string, @Query('stockId') stockId?: string) {
+    return this.aiService.triggerDriftCheck(model || 'XGBoost Regressor', stockId);
   }
 }

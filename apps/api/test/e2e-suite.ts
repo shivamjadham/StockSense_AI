@@ -344,6 +344,48 @@ async function runTestSuite() {
     }
   });
 
+  // 19b. Add Virtual Funds & Validation
+  await assertTest('Backend', 'POST /portfolios/add-funds adds virtual cash and logs DEPOSIT transaction', async () => {
+    const beforeRes = await fetch(`${API_BASE}/portfolios`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const beforeData = await beforeRes.json();
+    const res = await fetch(`${API_BASE}/portfolios/add-funds`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ amount: 50000, notes: 'E2E virtual deposit test' }),
+    });
+    if (res.status !== 200) throw new Error(`Expected 200, got ${res.status}`);
+    const afterData = await res.json();
+    if (Math.round((afterData.cashBalance - beforeData.cashBalance) * 100) / 100 !== 50000) {
+      throw new Error(`Expected +50000 balance increase, got ${beforeData.cashBalance} -> ${afterData.cashBalance}`);
+    }
+
+    const txRes = await fetch(`${API_BASE}/portfolios/transactions`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const txs = await txRes.json();
+    const depositTx = Array.isArray(txs) ? txs.find((t: any) => t.type === 'DEPOSIT') : null;
+    if (!depositTx || depositTx.totalAmount !== 50000) {
+      throw new Error('Expected DEPOSIT transaction in ledger');
+    }
+  });
+
+  await assertTest('Security', 'POST /portfolios/add-funds rejects invalid deposit amount (< ₹100)', async () => {
+    const res = await fetch(`${API_BASE}/portfolios/add-funds`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ amount: 10 }),
+    });
+    if (res.status !== 400) throw new Error(`Expected 400 Bad Request, got ${res.status}`);
+  });
+
   // ==========================================
   // LEVEL 2: FINANCIAL NEWS
   // ==========================================
@@ -373,11 +415,18 @@ async function runTestSuite() {
   });
 
   // 22. News By ID
-  await assertTest('Backend', 'GET /news/:id returns detailed article with metadata and sample badge', async () => {
+  await assertTest('Backend', 'GET /news/:id returns detailed article with AI summary and attribution notice', async () => {
     const res = await fetch(`${API_BASE}/news/${newsItemId}`);
     if (res.status !== 200) throw new Error(`Expected 200, got ${res.status}`);
     const data = await res.json();
-    if (!data.title) throw new Error('Invalid article payload');
+    if (!data.title || !data.aiSummary || !data.source || !data.copyrightNotice) {
+      throw new Error(`Invalid article reader payload: ${JSON.stringify(data)}`);
+    }
+  });
+
+  await assertTest('Frontend', 'Frontend page /news/[id] returns 200 OK', async () => {
+    const res = await fetch(`${WEB_BASE}/news/${newsItemId}`);
+    if (res.status !== 200) throw new Error(`Route /news/${newsItemId} returned HTTP ${res.status}`);
   });
 
   // ==========================================
@@ -511,6 +560,9 @@ async function runTestSuite() {
     '/profile',
     '/ai-predictions',
     '/ai-sentiment',
+    '/risk',
+    '/assistant',
+    '/monitoring',
   ];
 
   for (const route of frontendRoutes) {
@@ -628,9 +680,125 @@ async function runTestSuite() {
     }
   });
 
+  // ==========================================
+  // LEVEL 4: RISK, RAG, MLFLOW, DRIFT, SECURITY & MONITORING
+  // ==========================================
+  console.log('\n--- Phase 12: Level 4 Production Readiness & Advanced AI ---');
+
+  await assertTest('Backend', 'GET /risk/stock/:stockId computes Volatility, Max Drawdown, Sharpe, Beta & VaR', async () => {
+    const res = await fetch(`${API_BASE}/risk/stock/${sampleStockId}?days=90`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data.risk_level || data.annualized_volatility_pct === undefined || !data.assumptions) {
+      throw new Error(`Incomplete risk payload: ${JSON.stringify(data)}`);
+    }
+  });
+
+  await assertTest('Backend', 'GET /risk/portfolio analyzes portfolio concentration & diversification', async () => {
+    const res = await fetch(`${API_BASE}/risk/portfolio`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (typeof data.diversification_score !== 'number' || !data.risk_level) {
+      throw new Error(`Incomplete portfolio risk payload: ${JSON.stringify(data)}`);
+    }
+  });
+
+  await assertTest('Backend', 'POST /assistant/ask generates citation-grounded RAG research response', async () => {
+    const res = await fetch(`${API_BASE}/assistant/ask`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        question: `Why is ${sampleStockSymbol} classified and what are its major risks?`,
+        stockId: sampleStockId,
+      }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data.answer || !Array.isArray(data.sources_used) || data.sources_used.length === 0) {
+      throw new Error(`Invalid RAG response: ${JSON.stringify(data)}`);
+    }
+  });
+
+  await assertTest('Backend', 'GET /assistant/history returns user-isolated RAG query log', async () => {
+    const res = await fetch(`${API_BASE}/assistant/history`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!Array.isArray(data) || data.length === 0) {
+      throw new Error('Expected at least 1 saved query in user history');
+    }
+  });
+
+  await assertTest('Backend', 'GET /ai/experiments returns MLflow tracked runs & evaluation snapshots', async () => {
+    const res = await fetch(`${API_BASE}/ai/experiments`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!Array.isArray(data.runs) || data.runs.length === 0) {
+      throw new Error(`Expected MLflow run records, got: ${JSON.stringify(data)}`);
+    }
+  });
+
+  await assertTest('Backend', 'POST /ai/drift/check & GET /ai/drift track feature drift and performance', async () => {
+    const postRes = await fetch(`${API_BASE}/ai/drift/check?model=${encodeURIComponent(activeModelName)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!postRes.ok) throw new Error(`POST drift check failed HTTP ${postRes.status}`);
+    const postData = await postRes.json();
+    if (!postData.data_drift_status || !postData.performance_status) {
+      throw new Error(`Incomplete drift report: ${JSON.stringify(postData)}`);
+    }
+  });
+
+  await assertTest('Security', 'POST /ai/models/:id/activate enforces ADMIN role (403 Forbidden for USER)', async () => {
+    const modelsRes = await fetch(`${API_BASE}/ai/models`);
+    const models = await modelsRes.json();
+    const firstModelId = models[0]?.id;
+    const res = await fetch(`${API_BASE}/ai/models/${firstModelId}/activate`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (res.status !== 403) throw new Error(`Expected 403 Forbidden for USER role, got ${res.status}`);
+  });
+
+  await assertTest('Security', 'Helmet security headers are attached on API responses', async () => {
+    const res = await fetch(`${API_BASE}/health`);
+    const xContentType = res.headers.get('x-content-type-options');
+    const xPoweredBy = res.headers.get('x-powered-by');
+    if (xContentType !== 'nosniff' || xPoweredBy !== null) {
+      throw new Error(`Expected nosniff and hidden x-powered-by, got ${xContentType}, ${xPoweredBy}`);
+    }
+  });
+
+  await assertTest('Backend', 'GET /health/detailed verifies Level 4 DB, Redis, BullMQ & FastAPI telemetry', async () => {
+    const res = await fetch(`${API_BASE}/health/detailed`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (data.database?.currentDatabase !== 'stocksense_level4_db') {
+      throw new Error(`Expected stocksense_level4_db, got ${data.database?.currentDatabase}`);
+    }
+  });
+
+  await assertTest('Backend', 'GET /metrics exposes Prometheus text exposition format', async () => {
+    const res = await fetch(`${API_BASE}/metrics`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    if (!text.includes('stocksense_db_connected 1')) {
+      throw new Error('Metrics missing stocksense_db_connected 1');
+    }
+  });
+
   // Summary Report
   console.log('\n====================================================');
-  console.log('📊 LEVEL 1, LEVEL 2 & LEVEL 3 TEST EXECUTION SUMMARY:');
+  console.log('📊 LEVEL 1, LEVEL 2, LEVEL 3 & LEVEL 4 TEST SUMMARY:');
   const passed = results.filter((r) => r.passed).length;
   const failed = results.filter((r) => !r.passed).length;
   console.log(`Total Tests Executed: ${results.length}`);
@@ -642,7 +810,7 @@ async function runTestSuite() {
     console.error(`❌ ${failed} tests failed!`);
     process.exit(1);
   } else {
-    console.log(`🎉 ALL ${results.length} LEVEL 1, 2 & 3 TESTS PASSED PERFECTLY!`);
+    console.log(`🎉 ALL ${results.length} LEVEL 1–4 TESTS PASSED PERFECTLY!`);
   }
 }
 

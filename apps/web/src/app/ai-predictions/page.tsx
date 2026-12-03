@@ -18,6 +18,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { DashboardLayout } from '../../components/layout/DashboardLayout';
 
 const MODELS = [
   { name: 'XGBoost Regressor', desc: 'Gradient boosted trees with L2 regularization' },
@@ -121,6 +122,7 @@ export default function AiPredictionsPage() {
   const isUp = prediction?.predicted_return_pct >= 0;
 
   return (
+    <DashboardLayout>
     <div className="space-y-6 pb-12">
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-r from-navy-900 via-indigo-950/40 to-navy-900 p-6 rounded-2xl border border-gray-800 shadow-xl">
@@ -479,5 +481,6 @@ export default function AiPredictionsPage() {
         </div>
       </div>
     </div>
+    </DashboardLayout>
   );
 }

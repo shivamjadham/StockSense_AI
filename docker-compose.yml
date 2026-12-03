@@ -1,0 +1,140 @@
+# StockSense AI Level 4 - Optional Docker Compose Stack
+# NOTE: Completely isolated from your local Ubuntu PostgreSQL (stocksense_db / level3 / level4) and Redis.
+# Usage: docker compose --env-file .env.docker up --build
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: stocksense_docker_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-stocksense_docker_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.docker}
+      POSTGRES_DB: ${POSTGRES_DB:-stocksense_docker_db}
+    ports:
+      - "5433:5432"
+    volumes:
+      - stocksense_docker_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-stocksense_docker_user} -d ${POSTGRES_DB:-stocksense_docker_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: stocksense_docker_redis
+    restart: unless-stopped
+    ports:
+      - "6380:6379"
+    volumes:
+      - stocksense_docker_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  ai-service:
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+    container_name: stocksense_docker_ai
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-stocksense_docker_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-stocksense_docker_db}
+      MLFLOW_TRACKING_URI: /app/mlruns
+      MLFLOW_ALLOW_FILE_STORE: "true"
+      FINBERT_OFFLINE: "true"
+    ports:
+      - "8001:8001"
+    volumes:
+      - stocksense_docker_mlruns:/app/mlruns
+      - stocksense_docker_models:/app/models
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8001/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: stocksense_docker_api
+    restart: unless-stopped
+    environment:
+      PORT: 8000
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-stocksense_docker_user}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-stocksense_docker_db}?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_URL: redis://redis:6379
+      AI_SERVICE_URL: http://ai-service:8001
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env.docker}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET in .env.docker}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api}
+        NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-http://localhost:8000}
+    container_name: stocksense_docker_web
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: stocksense_docker_prometheus
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - stocksense_docker_prometheus:/prometheus
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana-oss:latest
+    container_name: stocksense_docker_grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GF_SECURITY_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:-change_me_grafana_password}
+    volumes:
+      - stocksense_docker_grafana:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+
+volumes:
+  stocksense_docker_pgdata:
+  stocksense_docker_redisdata:
+  stocksense_docker_mlruns:
+  stocksense_docker_models:
+  stocksense_docker_prometheus:
+  stocksense_docker_grafana:

@@ -5,9 +5,11 @@ from psycopg2.extras import RealDictCursor
 from app.config import settings
 from app.schemas.evaluation import TrainingRunResponse, ModelEvaluationMetrics
 from app.services.model_trainer import ModelTrainerService
+from app.services.mlflow_service import MlflowService
 
 router = APIRouter()
 trainer = ModelTrainerService()
+mlflow_service = MlflowService()
 
 @router.get("/models")
 def list_models():
@@ -55,3 +57,22 @@ def trigger_model_training():
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Model training failed: {str(e)}")
+
+
+
+@router.get("/experiments")
+def list_mlflow_experiments():
+    try:
+        return mlflow_service.list_experiments()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to list MLflow experiments: {str(e)}")
+
+
+@router.post("/models/{model_id}/activate")
+def activate_model(model_id: str):
+    try:
+        return mlflow_service.activate_model(model_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to activate model: {str(e)}")

@@ -1,0 +1,16 @@
+# StockSense AI Level 4 - Prometheus Scrape Configuration
+# For local Ubuntu monitoring, use host.docker.internal or localhost targets.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: "stocksense-nestjs-api"
+    metrics_path: "/api/metrics"
+    static_configs:
+      - targets: ["api:8000", "host.docker.internal:8000"]
+
+  - job_name: "stocksense-python-ai"
+    metrics_path: "/metrics"
+    static_configs:
+      - targets: ["ai-service:8001", "host.docker.internal:8001"]

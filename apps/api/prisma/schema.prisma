@@ -17,6 +17,7 @@ enum Role {
 enum TransactionType {
   BUY
   SELL
+  DEPOSIT
 }
 
 enum AlertCondition {
@@ -57,6 +58,7 @@ model User {
   portfolios    Portfolio[]
   alerts        StockAlert[]
   notifications Notification[]
+  ragQueryLogs  RagQueryLog[]
 
   @@index([email])
   @@map("users")
@@ -89,6 +91,10 @@ model Stock {
   sentiments            NewsSentiment[]
   recommendations       AiRecommendation[]
   shapExplanations      ShapExplanation[]
+  riskAnalyses          RiskAnalysis[]
+  ragDocuments          RagDocument[]
+  ragQueryLogs          RagQueryLog[]
+  driftReports          ModelDriftReport[]
 
   @@index([symbol])
   @@index([companyName])
@@ -153,6 +159,7 @@ model Portfolio {
   cashBalance  Float                  @default(1000000.0) // ₹10,00,000 initial virtual cash
   holdings     PortfolioHolding[]
   transactions PortfolioTransaction[]
+  riskSnapshots PortfolioRiskSnapshot[]
   createdAt    DateTime               @default(now())
   updatedAt    DateTime               @updatedAt
 
@@ -181,8 +188,8 @@ model PortfolioTransaction {
   id            String          @id @default(uuid())
   portfolioId   String
   portfolio     Portfolio       @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
-  stockId       String
-  stock         Stock           @relation(fields: [stockId], references: [id], onDelete: Cascade)
+  stockId       String?
+  stock         Stock?          @relation(fields: [stockId], references: [id], onDelete: SetNull)
   type          TransactionType
   quantity      Int
   pricePerShare Float
@@ -284,6 +291,8 @@ model MlModel {
   evaluations      ModelEvaluation[]
   predictions      StockPrediction[]
   shapExplanations ShapExplanation[]
+  mlflowRuns       MlflowRunRecord[]
+  driftReports     ModelDriftReport[]
 
   @@map("ml_models")
 }
@@ -382,4 +391,146 @@ model ShapExplanation {
   @@index([modelId])
   @@index([stockId])
   @@map("shap_explanations")
+}
+
+
+// ==========================================
+// LEVEL 4: RISK MANAGEMENT MODELS
+// ==========================================
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+  INSUFFICIENT_DATA
+}
+
+model RiskAnalysis {
+  id                    String    @id @default(uuid())
+  stockId               String
+  stock                 Stock     @relation(fields: [stockId], references: [id], onDelete: Cascade)
+  calculationPeriodDays Int
+  dataPointsUsed        Int
+  historicalVolatility  Float?    // Daily volatility %
+  annualizedVolatility  Float?    // Annualized volatility % (sqrt(252))
+  maxDrawdown           Float?    // Peak-to-trough %
+  sharpeRatio           Float?    // Annualized Sharpe ratio vs 6.5% RBI risk-free rate
+  beta                  Float?    // Beta vs NSE equal-weighted sample benchmark
+  var95                 Float?    // 1-day 95% Value at Risk (%)
+  var99                 Float?    // 1-day 99% Value at Risk (%)
+  riskLevel             RiskLevel @default(MEDIUM)
+  benchmarkUsed         String    @default("Equal-Weighted Sample Market Proxy")
+  assumptions           Json?     // Explicit assumptions, window dates, risk-free rate
+  calculatedAt          DateTime  @default(now())
+
+  @@index([stockId, calculatedAt])
+  @@map("risk_analyses")
+}
+
+model PortfolioRiskSnapshot {
+  id                   String    @id @default(uuid())
+  portfolioId          String
+  portfolio            Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+  concentrationScore   Float     // Herfindahl-Hirschman Index (0 to 100)
+  diversificationScore Float     // 0 to 100
+  portfolioVolatility  Float?    // Weighted annualized volatility %
+  portfolioVar95       Float?    // 1-day 95% portfolio VaR %
+  riskLevel            RiskLevel @default(MEDIUM)
+  allocationBreakdown  Json?     // Per-stock and sector weights
+  positionSizingNotes  Json?     // Volatility-adjusted position sizing recommendations
+  assumptions          Json?
+  calculatedAt         DateTime  @default(now())
+
+  @@index([portfolioId, calculatedAt])
+  @@map("portfolio_risk_snapshots")
+}
+
+
+// ==========================================
+// LEVEL 4: AI RESEARCH ASSISTANT (RAG)
+// ==========================================
+
+model RagDocument {
+  id             String   @id @default(uuid())
+  stockId        String?
+  stock          Stock?   @relation(fields: [stockId], references: [id], onDelete: Cascade)
+  sourceType     String   // STOCK_PROFILE, PREDICTION, RECOMMENDATION, SENTIMENT, RISK
+  sourceId       String
+  title          String
+  content        String   @db.Text
+  embeddingModel String   @default("local-tfidf-lsa-v1")
+  embedding      Float[]
+  updatedAt      DateTime @updatedAt
+
+  @@unique([sourceType, sourceId])
+  @@index([stockId])
+  @@map("rag_documents")
+}
+
+model RagQueryLog {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stockId        String?
+  stock          Stock?   @relation(fields: [stockId], references: [id], onDelete: SetNull)
+  question       String   @db.Text
+  answer         String   @db.Text
+  sourcesUsed    Json     // Grounded citations from rag_documents
+  generationMode String   @default("RETRIEVAL_SYNTHESIS")
+  createdAt      DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([stockId])
+  @@map("rag_query_logs")
+}
+
+
+// ==========================================
+// LEVEL 4: MLFLOW & MODEL MANAGEMENT
+// ==========================================
+
+model MlflowRunRecord {
+  id                 String   @id @default(uuid())
+  modelId            String
+  model              MlModel  @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  mlflowRunId        String   @unique
+  mlflowExperimentId String
+  experimentName     String   @default("StockSense_AI_Level4")
+  modelVersion       String   @default("1.0.0")
+  artifactUri        String?
+  metricsSnapshot    Json     // mae, mse, rmse, r2, directional_accuracy
+  paramsSnapshot     Json     // model hyperparameters
+  isActiveProduction Boolean  @default(false)
+  createdAt          DateTime @default(now())
+
+  @@index([modelId, createdAt])
+  @@map("mlflow_run_records")
+}
+
+
+// ==========================================
+// LEVEL 4: MODEL DRIFT & PERFORMANCE MONITORING
+// ==========================================
+
+model ModelDriftReport {
+  id                  String   @id @default(uuid())
+  modelId             String
+  model               MlModel  @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  stockId             String?
+  stock               Stock?   @relation(fields: [stockId], references: [id], onDelete: SetNull)
+  dataDriftScore      Float?   // Average Population Stability Index (PSI)
+  dataDriftStatus     String   @default("INSUFFICIENT_DATA") // NORMAL, WARNING, DRIFT_DETECTED, INSUFFICIENT_DATA
+  performanceStatus   String   @default("INSUFFICIENT_DATA") // NORMAL, WARNING, DEGRADED, INSUFFICIENT_DATA
+  baselineRmse        Float?
+  recentRmse          Float?
+  predictionMeanShift Float?   // % shift between recent predictions and baseline prices
+  matchedActualsCount Int      @default(0)
+  evaluatedSamples    Int      @default(0)
+  featureDriftDetails Json?    // Per-feature KS p-value and PSI breakdown
+  summary             String   @db.Text
+  checkedAt           DateTime @default(now())
+
+  @@index([modelId, checkedAt])
+  @@index([stockId])
+  @@map("model_drift_reports")
 }

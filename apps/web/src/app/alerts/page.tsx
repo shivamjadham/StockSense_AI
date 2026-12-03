@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { getSocket } from '../../lib/socket';
+import { DashboardLayout } from '../../components/layout/DashboardLayout';
 
 interface StockAlert {
   id: string;
@@ -213,6 +214,7 @@ export default function AlertsPage() {
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
   return (
+    <DashboardLayout>
     <div className="space-y-6 pb-12">
       {/* Header Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-r from-navy-900 via-navy-850 to-navy-900 p-6 rounded-2xl border border-gray-800 shadow-xl">
@@ -574,5 +576,6 @@ export default function AlertsPage() {
         </div>
       )}
     </div>
+    </DashboardLayout>
   );
 }

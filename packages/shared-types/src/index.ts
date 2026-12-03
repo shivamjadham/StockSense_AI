@@ -157,6 +157,7 @@ export interface MarketDashboardData {
 export enum TransactionType {
   BUY = 'BUY',
   SELL = 'SELL',
+  DEPOSIT = 'DEPOSIT',
 }
 
 export interface PortfolioHolding {
@@ -176,8 +177,8 @@ export interface PortfolioHolding {
 export interface PortfolioTransaction {
   id: string;
   portfolioId: string;
-  stockId: string;
-  stock: Stock;
+  stockId?: string | null;
+  stock?: Stock | null;
   type: TransactionType;
   quantity: number;
   pricePerShare: number;
@@ -424,3 +425,83 @@ export interface ShapExplanation {
   createdAt: string | Date;
 }
 
+
+// ==========================================
+// LEVEL 4: RISK MANAGEMENT, RAG, MLFLOW, DRIFT & MONITORING
+// ==========================================
+
+export type RiskTier = 'LOW' | 'MEDIUM' | 'HIGH' | 'INSUFFICIENT_DATA';
+
+export interface StockRiskAnalysis {
+  stock_id: string;
+  symbol: string;
+  company_name?: string;
+  calculation_period_days: number;
+  data_points_used: number;
+  historical_volatility_daily_pct: number | null;
+  annualized_volatility_pct: number | null;
+  max_drawdown_pct: number | null;
+  sharpe_ratio: number | null;
+  beta: number | null;
+  var_95_daily_pct: number | null;
+  var_99_daily_pct: number | null;
+  risk_level: RiskTier;
+  benchmark_used: string;
+  assumptions: Record<string, any>;
+  calculated_at: string;
+  is_sample_data: boolean;
+  disclaimer: string;
+}
+
+export interface PortfolioAllocationItem {
+  stock_id: string;
+  symbol: string;
+  sector: string;
+  quantity: number;
+  market_value: number;
+  weight_pct: number;
+  annualized_volatility_pct: number | null;
+  suggested_max_weight_pct: number;
+  position_sizing_note: string;
+}
+
+export interface PortfolioRiskAnalysis {
+  portfolio_id: string;
+  total_value: number;
+  invested_value: number;
+  cash_balance: number;
+  concentration_score: number;
+  diversification_score: number;
+  portfolio_volatility_pct: number | null;
+  portfolio_var_95_pct: number | null;
+  portfolio_var_95_inr: number | null;
+  risk_level: RiskTier;
+  allocation_breakdown: PortfolioAllocationItem[];
+  sector_exposure: Record<string, number>;
+  position_sizing_notes: string[];
+  assumptions: Record<string, any>;
+  calculated_at: string;
+  disclaimer: string;
+}
+
+export interface RagSourceReference {
+  source_type: string;
+  source_id: string;
+  symbol?: string | null;
+  title: string;
+  snippet: string;
+  similarity_score: number;
+}
+
+export interface RagAskResponse {
+  id?: string;
+  question: string;
+  answer: string;
+  stored_facts: string[];
+  model_explanation: string;
+  unavailable_information: string[];
+  sources_used: RagSourceReference[];
+  generation_mode: 'LOCAL_OLLAMA' | 'RETRIEVAL_SYNTHESIS';
+  created_at: string;
+  disclaimer: string;
+}

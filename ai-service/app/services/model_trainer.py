@@ -30,7 +30,7 @@ class ModelTrainerService:
         computes features, splits chronologically, trains LR, RF, and XGBoost,
         persists artifacts and records metrics in PostgreSQL.
         """
-        logger.info("Starting multi-model training pipeline on stocksense_level3_db data...")
+        logger.info("Starting multi-model training pipeline on active PostgreSQL data...")
         stocks = self.preprocessor.fetch_all_stocks()
         if not stocks:
             raise ValueError("No stocks found in database to train on.")
@@ -110,8 +110,9 @@ class ModelTrainerService:
             joblib.dump(clf, artifact_path)
             logger.info(f"Saved artifact to {artifact_path}")
 
-            # Persist to PostgreSQL (stocksense_level3_db)
-            self._persist_model_and_evaluation(spec, metrics, artifact_path, len(combined_X))
+            # Persist to PostgreSQL (stocksense_level4_db) and MLflow tracking
+            model_id = self._persist_model_and_evaluation(spec, metrics, artifact_path, len(combined_X))
+            mlflow_meta = self._log_to_mlflow(spec, metrics, artifact_path, len(combined_X), model_id)
 
             results.append({
                 "model_name": spec["name"],
@@ -124,13 +125,94 @@ class ModelTrainerService:
                 "directional_accuracy": metrics["directional_accuracy"],
                 "dataset_size": len(combined_X),
                 "train_split_ratio": 0.8,
-                "evaluated_at": metrics["evaluated_at"]
+                "evaluated_at": metrics["evaluated_at"],
+                "mlflow_run_id": mlflow_meta.get("run_id"),
             })
 
         logger.info(f"Successfully trained and registered {len(results)} models.")
         return results
 
-    def _persist_model_and_evaluation(self, spec: Dict[str, Any], metrics: Dict[str, Any], artifact_path: str, dataset_size: int):
+    def _log_to_mlflow(
+        self, spec: Dict[str, Any], metrics: Dict[str, Any], artifact_path: str, dataset_size: int, model_id: str
+    ) -> Dict[str, Any]:
+        """Logs parameters, metrics, and artifacts to local zero-cost MLflow tracking store."""
+        try:
+            os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")
+            os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
+            import mlflow
+
+            base_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+            tracking_uri = settings.MLFLOW_TRACKING_URI
+            if tracking_uri.startswith("sqlite:///"):
+                tracking_uri = "mlruns"
+            if not (tracking_uri.startswith("file:") or tracking_uri.startswith("http")):
+                tracking_path = os.path.abspath(os.path.join(base_dir, tracking_uri))
+                os.makedirs(tracking_path, exist_ok=True)
+                tracking_uri = f"file://{tracking_path}"
+
+            mlflow.set_tracking_uri(tracking_uri)
+            mlflow.set_experiment(settings.MLFLOW_EXPERIMENT_NAME)
+
+            params = {k: str(v) for k, v in spec["model"].get_params().items()}
+            params["algorithm"] = spec["algorithm"]
+            params["version"] = spec["version"]
+            params["dataset_size"] = str(dataset_size)
+            params["feature_count"] = str(len(FEATURE_COLUMNS))
+
+            run_metrics = {
+                "mae": float(metrics["mae"]),
+                "mse": float(metrics["mse"]),
+                "rmse": float(metrics["rmse"]),
+                "r2": float(metrics["r2"]),
+                "directional_accuracy": float(metrics["directional_accuracy"]),
+            }
+
+            with mlflow.start_run(run_name=f"{spec['algorithm']}_v{spec['version']}") as run:
+                mlflow.log_params(params)
+                mlflow.log_metrics(run_metrics)
+                if os.path.exists(artifact_path):
+                    mlflow.log_artifact(artifact_path, artifact_path="models")
+                run_id = run.info.run_id
+                exp_id = run.info.experiment_id
+                artifact_uri = run.info.artifact_uri
+
+            is_prod = spec["algorithm"] == "xgboost"
+            conn = self.preprocessor.get_db_connection()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO mlflow_run_records (
+                            id, "modelId", "mlflowRunId", "mlflowExperimentId", "experimentName",
+                            "modelVersion", "artifactUri", "metricsSnapshot", "paramsSnapshot",
+                            "isActiveProduction", "createdAt"
+                        ) VALUES (
+                            gen_random_uuid(), %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW()
+                        ) ON CONFLICT ("mlflowRunId") DO NOTHING;
+                        """,
+                        (
+                            model_id,
+                            run_id,
+                            str(exp_id),
+                            settings.MLFLOW_EXPERIMENT_NAME,
+                            spec["version"],
+                            artifact_uri,
+                            Json(run_metrics),
+                            Json(params),
+                            is_prod,
+                        ),
+                    )
+                    conn.commit()
+            finally:
+                conn.close()
+
+            logger.info(f"Logged MLflow run {run_id} for {spec['name']}")
+            return {"run_id": run_id, "experiment_id": exp_id}
+        except Exception as e:
+            logger.warning(f"MLflow logging skipped/failed ({e})")
+            return {}
+
+    def _persist_model_and_evaluation(self, spec: Dict[str, Any], metrics: Dict[str, Any], artifact_path: str, dataset_size: int) -> str:
         conn = self.preprocessor.get_db_connection()
         try:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
@@ -165,5 +247,6 @@ class ModelTrainerService:
                 ))
 
                 conn.commit()
+                return str(model_id)
         finally:
             conn.close()

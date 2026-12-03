@@ -273,4 +273,39 @@ export class PortfoliosService {
       realizedPnl: t.realizedPnL,
     }));
   }
+
+  async addVirtualFunds(userId: string, amount: number, notes?: string) {
+    if (!Number.isFinite(amount) || amount < 100 || amount > 10000000) {
+      throw new BadRequestException('Virtual fund deposit must be between ₹100 and ₹1,00,00,000.');
+    }
+
+    const roundedAmount = Math.round(amount * 100) / 100;
+    const portfolio = await this.getOrCreatePortfolio(userId);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.portfolio.update({
+        where: { id: portfolio.id },
+        data: {
+          cashBalance: { increment: roundedAmount },
+        },
+      });
+
+      await tx.portfolioTransaction.create({
+        data: {
+          portfolioId: portfolio.id,
+          stockId: null,
+          type: TransactionType.DEPOSIT,
+          quantity: 0,
+          pricePerShare: 1,
+          totalAmount: roundedAmount,
+          realizedPnL: 0,
+          notes:
+            notes?.trim() ||
+            `Virtual funds added for paper trading (+₹${roundedAmount.toLocaleString('en-IN')})`,
+        },
+      });
+    });
+
+    return this.getOrCreatePortfolio(userId);
+  }
 }

@@ -11,6 +11,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagg
 import { PortfoliosService } from './portfolios.service';
 import { BuyStockDto } from './dto/buy-stock.dto';
 import { SellStockDto } from './dto/sell-stock.dto';
+import { AddFundsDto } from './dto/add-funds.dto';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 
@@ -54,8 +55,20 @@ export class PortfoliosController {
 
   @Get('transactions')
   @ApiOperation({ summary: 'Get virtual order execution ledger and transaction history' })
-  @ApiResponse({ status: 200, description: 'Audit list of virtual BUY and SELL orders' })
+  @ApiResponse({ status: 200, description: 'Audit list of virtual BUY, SELL, and DEPOSIT entries' })
   async getTransactions(@CurrentUser('userId') userId: string) {
     return this.portfoliosService.getTransactions(userId);
+  }
+
+  @Post('add-funds')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Add virtual paper-trading funds to portfolio cash balance (strictly virtual)' })
+  @ApiResponse({ status: 200, description: 'Virtual cash balance updated and DEPOSIT logged' })
+  @ApiResponse({ status: 400, description: 'Invalid deposit amount' })
+  async addFunds(
+    @CurrentUser('userId') userId: string,
+    @Body() addFundsDto: AddFundsDto,
+  ) {
+    return this.portfoliosService.addVirtualFunds(userId, addFundsDto.amount, addFundsDto.notes);
   }
 }
